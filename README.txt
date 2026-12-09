@@ -8,7 +8,7 @@ VIDEO BULK DOWNLOADER
    your desktop, create a shortcut to the EXE.
 
 Use
-- Paste a URL and click +. Choose the date format for automatic file names:
+- Paste a URL and click Add Video. Choose the date format for automatic file names:
   January 16, 2001, 2001-01-16, or 01-16-2001. If the posted date is unavailable,
   the app uses UNKNOWN.
 - Click any file name in the queue to rename it before downloading.
@@ -21,7 +21,8 @@ Use
 - FARMERS FILE NAMING ON:  {Social Media} video captured {today}, and posted {posted date or custom name}
   e.g. YouTube video captured 10-20-2025, and posted 09-01-2024
   Both automatic dates use the selected format.
-- Blue button = update yt-dlp. Close the window with its X to quit.
+- Blue button = update yt-dlp. The local server stops after 15 minutes of inactivity.
+- New setups default to 720p. Change Quality in the queue if needed.
 
 Instagram photos / carousels
 - yt-dlp only downloads VIDEOS. For photo slides the app now falls back to gallery-dl
