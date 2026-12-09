@@ -220,8 +220,8 @@ def norm_url(u):
     pr = urllib.parse.urlsplit(u)
     if pr.scheme in ("http", "https") and (
             pr.hostname == "facebook.com" or (pr.hostname or "").endswith(".facebook.com")):
-        post = re.fullmatch(r"/[^/]+/posts/([0-9]+)(?::[0-9]+)?/?",
-                            urllib.parse.unquote(pr.path))
+        path = urllib.parse.unquote(pr.path).rstrip("/\\")
+        post = re.fullmatch(r"/[^/]+/posts/([0-9]+)(?::[^/\\]*)?", path)
         if post:
             return f"https://www.facebook.com/reel/{post[1]}"
     # ?img_index=N only says which slide was open; drop it so the whole carousel is fetched
