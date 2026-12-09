@@ -1,0 +1,62 @@
+name: Update Windows preview in README
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-preview-readme
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Find the newest published Windows preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '
+            .[] | select(.draft == false and .published_at != null)
+            | select(.tag_name | test("^windows-preview-[0-9]+$"))
+            | select(any(.assets[]; .name == "SDC-BULKVIDDL-Windows-x64.zip" and .state == "uploaded"))
+            | .tag_name
+          ' | sort -V | tail -n1)
+          [[ -n "$tag" ]] || exit 0
+          python - "$tag" <<'PY'
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          tag = sys.argv[1]
+          version = tag.rsplit("-", 1)[1]
+          releases = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases"
+          line = (
+              f"**Windows Preview {version}** · "
+              f"[Download Windows x64 ZIP]({releases}/download/{tag}/SDC-BULKVIDDL-Windows-x64.zip) · "
+              f"[Release notes]({releases}/tag/{tag})"
+          )
+          path = Path("README.md")
+          start = "<!-- windows-preview:start -->"
+          end = "<!-- windows-preview:end -->"
+          pattern = rf"{re.escape(start)}\n.*?\n{re.escape(end)}"
+          text, count = re.subn(pattern, f"{start}\n{line}\n{end}", path.read_text(encoding="utf-8"), flags=re.S)
+          if count != 1:
+              raise SystemExit("Expected exactly one Windows preview section in README.md")
+          path.write_text(text, encoding="utf-8")
+          PY
+          git diff --quiet -- README.md && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add README.md
+          git commit -m "Update README to Windows Preview ${tag##*-}"
+          git pull --rebase origin main
+          git push origin HEAD:main
