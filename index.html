@@ -198,7 +198,7 @@ aside{display:flex;flex-direction:column;gap:14px;min-height:0}
 .pick.x-media button{white-space:normal}
 .pick .nav{padding-inline:4px}
 .add-well{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
-.add-well #btnAdd{justify-self:center}
+.add-well #btnAdd{justify-self:center;height:35px}
 .excel-controls{display:flex;align-items:center;gap:10px;min-width:0}
 .excel-template{align-self:flex-start;padding:4px 0;color:var(--mint);font:inherit;font-size:12px;text-align:left}
 .excel-template:hover{text-decoration:underline}
@@ -270,7 +270,7 @@ aside{display:flex;flex-direction:column;gap:14px;min-height:0}
               <label class="field" title="Last posting date to include"><span>To:</span><input type="date" id="highlightEnd"></label>
             </div>
           </div>
-          <button class="btn mint" id="btnAdd"><svg class="i"><use href="#i-plus"/></svg>Add to queue</button>
+          <button class="btn mint" id="btnAdd">Add Video</button>
         </div>
 
         <div class="well">
@@ -323,7 +323,7 @@ aside{display:flex;flex-direction:column;gap:14px;min-height:0}
         <div class="grow"></div>
         <div class="sel hr" id="hires" role="switch" aria-checked="false" tabindex="0" title="Merges best video + audio with ffmpeg (1080p and above). Off = faster, ready-made MP4 only."><span>High-res</span><span class="sw mini"></span></div>
         <label class="sel">Quality
-          <select id="quality"><option value="best">Best</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option><option value="360">360p</option></select></label>
+          <select id="quality"><option value="best">Best</option><option value="1080">1080p</option><option value="720" selected>720p</option><option value="480">480p</option><option value="360">360p</option></select></label>
         <label class="sel">Parallel
           <select id="parallel"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
       </div>
@@ -635,7 +635,6 @@ async function poll() {
   catch (e) { $("#offline").classList.add("show"); }
   timer = setTimeout(poll, busy ? 600 : 1800);
 }
-window.addEventListener("pagehide",()=>{try{navigator.sendBeacon("/api/bye?t="+TOKEN)}catch(e){}});
 paintPreview(); poll();
 </script>
 </body>

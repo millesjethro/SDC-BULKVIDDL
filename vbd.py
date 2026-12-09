@@ -45,7 +45,9 @@ META_POOL = ThreadPoolExecutor(max_workers=4)
 SETTINGS_FILE = os.path.join(BASE, "settings.json")
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
-STATE_META = {"ytdlp_version": "", "last_ping": time.time(), "port": 0}
+IDLE_TIMEOUT = 15 * 60
+DEFAULT_QUALITY = "720"
+STATE_META = {"ytdlp_version": "", "last_ping": time.monotonic(), "port": 0}
 
 
 # --------------------------------------------------------------------------
@@ -82,7 +84,7 @@ SETTINGS = {
     "zip": True,
     "farmers": False,
     "date_format": "mdy",
-    "quality": "best",
+    "quality": DEFAULT_QUALITY,
     "parallel": 2,
     "hires": False,
     "cookies_browser": "",
@@ -215,8 +217,14 @@ def norm_url(u):
     u = u.strip().strip("<>\"'")
     if not re.match(r"^[a-z][a-z0-9+.-]*://", u, re.I):
         u = "https://" + u
-    # ?img_index=N only says which slide was open; drop it so the whole carousel is fetched
     pr = urllib.parse.urlsplit(u)
+    if pr.scheme in ("http", "https") and (
+            pr.hostname == "facebook.com" or (pr.hostname or "").endswith(".facebook.com")):
+        path = urllib.parse.unquote(pr.path).rstrip("/\\")
+        post = re.fullmatch(r"/[^/]+/posts/([0-9]+)(?::[^/\\]*)?", path)
+        if post:
+            return f"https://www.facebook.com/reel/{post[1]}"
+    # ?img_index=N only says which slide was open; drop it so the whole carousel is fetched
     if "img_index" in pr.query:
         q = [kv for kv in urllib.parse.parse_qsl(pr.query, keep_blank_values=True) if kv[0] != "img_index"]
         u = urllib.parse.urlunsplit(pr._replace(query=urllib.parse.urlencode(q)))
@@ -314,8 +322,7 @@ def fetch_x_meta(it, post_id):
         with LOCK:
             if it["status"] == "fetching":
                 choices = {m["label"]: on for m, on in zip(it.get("media", []), it.get("sel", []))}
-                created = post.get("created_at", "")
-                upload_date = created[:10].replace("-", "") if re.match(r"\d{4}-\d{2}-\d{2}", created) else ""
+                upload_date = local_date_from_iso(post.get("created_at"))
                 it.update(title=post.get("text") or "X post",
                           uploader=(post.get("user") or {}).get("screen_name") or "",
                           upload_date=upload_date, media=media,
@@ -420,7 +427,7 @@ def unique_base(outdir, base):
 
 def build_cmd(yt, it, outdir, base, s, facebook_login=False, x_urls=None):
     ff = find_ffmpeg() if (s.get("hires") and FF["ok"]) else None
-    q = s.get("quality", "best")
+    q = s.get("quality", DEFAULT_QUALITY)
     h = {"1080": 1080, "720": 720, "480": 480, "360": 360}.get(q)
     cap = f"[height<=?{h}]" if h else ""
     cmd = [yt, "--no-playlist", "--newline", "--no-colors", "--no-warnings",
@@ -446,7 +453,7 @@ def build_cmd(yt, it, outdir, base, s, facebook_login=False, x_urls=None):
         # (e.g. YouTube) and ffmpeg works, fall back to merging instead of failing.
         fb = find_ffmpeg() if FF["ok"] else None
         if fb:
-            cmd += ["-f", f"b{cap}[ext=mp4]/b{cap}/b/bv*{cap}+ba/best",
+            cmd += ["-f", f"b{cap}[ext=mp4]/b{cap}/bv*{cap}+ba/best",
                     "--merge-output-format", "mp4"]
             if os.path.dirname(fb):
                 cmd += ["--ffmpeg-location", fb]
@@ -816,7 +823,7 @@ def threads_info(url, s):
             raise RuntimeError("Threads needs your login. Sign in to Threads, then use Connect Chrome and select Threads.")
         raise RuntimeError("No media found on this Threads post (private, deleted, or login expired)")
     return dict(author=a.group(1) if a else "threads", media=media,
-                upload_date=date_from_timestamp((post or {}).get("taken_at")))
+                upload_date=local_date_from_timestamp((post or {}).get("taken_at")))
 
 
 def threads_download(it, outdir, base, s, run):
@@ -972,9 +979,9 @@ def ig_gallery_items(url, cf, options=(), session=None):
     return items
 
 
-def date_from_timestamp(value):
+def local_date_from_timestamp(value):
     try:
-        return dt.datetime.fromtimestamp(float(value), dt.timezone.utc).date()
+        return dt.datetime.fromtimestamp(float(value)).date()
     except (TypeError, ValueError, OverflowError, OSError):
         return None
 
@@ -985,15 +992,17 @@ def ig_enumerate(url, cf, session=None):
     except Exception:
         return None, None
     posted = next((date for _, _, timestamp in items
-                   if (date := instagram_posted_date(timestamp)) is not None), None)
+                   if (date := local_date_from_iso(timestamp)) is not None), None)
     return [kind for _, kind, _ in items] or None, posted
 
 
-def instagram_posted_date(value):
+def local_date_from_iso(value):
     if not isinstance(value, str):
         return None
     try:
-        posted = dt.datetime.fromisoformat(value)
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            return dt.date.fromisoformat(value)
+        posted = dt.datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
     except ValueError:
         return None
     if posted.tzinfo is None:
@@ -1018,7 +1027,7 @@ def ig_story_media(url, settings, highlight_start=None, highlight_end=None):
     for mid, kind, timestamp in ig_gallery_items(url, cookies, IG_STORY_OPTIONS, session):
         if not re.fullmatch(r"[0-9]+", mid) or (highlight and kind != "video"):
             continue
-        posted = instagram_posted_date(timestamp)
+        posted = local_date_from_iso(timestamp)
         if filtered and (posted is None or not start <= posted <= end):
             continue
         items.append((mid, kind, posted))
@@ -1237,7 +1246,8 @@ def fetch_meta_generic(iid, it, yt):
                 thumb = (d["thumbnails"][-1] or {}).get("url", "")
             it.update(title=d.get("title") or "", thumb=thumb, duration=int(d.get("duration") or 0),
                       uploader=d.get("uploader") or d.get("channel") or "",
-                      upload_date=d.get("upload_date") or date_from_timestamp(d.get("timestamp")) or gallery_date,
+                      upload_date=(local_date_from_timestamp(d.get("timestamp"))
+                                   or d.get("upload_date") or gallery_date),
                       status="ready", error="")
         elif media or (is_ig and needs_fallback(it["url"], err)):
             # yt-dlp can't read it (photo / needs login) but gallery-dl can: the download step handles it
@@ -1308,7 +1318,7 @@ def download_one(iid, outdir, run, s):
                 selected = [m for m, on in zip(it["media"], it["sel"]) if on]
                 if not selected:
                     raise RuntimeError("Select a video or GIF from this X post.")
-                height = {"1080": 1080, "720": 720, "480": 480, "360": 360}.get(s.get("quality"))
+                height = {"1080": 1080, "720": 720, "480": 480, "360": 360}.get(s.get("quality", DEFAULT_QUALITY))
                 x_urls = []
                 for media in selected:
                     variants = media["variants"]
@@ -1432,6 +1442,7 @@ def run_job(ids):
         run["result"] = {"saved": run["saved"], "failed": run["failed"], "path": base_dir,
                          "zip": False, "cancelled": False, "error": str(e)}
     finally:
+        STATE_META["last_ping"] = time.monotonic()
         run["active"] = False
         run["phase"] = "finished"
 
@@ -1612,7 +1623,7 @@ ITEM_KEYS = ("id", "url", "name", "source", "title", "duration", "uploader",
 
 
 def api_state(_=None):
-    STATE_META["last_ping"] = time.time()
+    STATE_META["last_ping"] = time.monotonic()
     with LOCK:
         items = []
         for it in ITEMS:
@@ -1983,17 +1994,12 @@ class Handler(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         if u.path == "/api/chrome-session":
             return self._receive_chrome_session()
-        if u.path == "/api/bye" and self._ok_host() and urllib.parse.parse_qs(u.query).get("t", [""])[0] == TOKEN:
-            def bye():
-                if not RUN["active"] and time.time() - STATE_META["last_ping"] > 3.5:
-                    os._exit(0)
-            threading.Timer(4, bye).start()
-            return self._send(200, {"ok": True})
         if not self._ok_host() or self.headers.get("X-Token") != TOKEN:
             return self._send(403, {"error": "forbidden"})
         fn = ROUTES.get(urllib.parse.urlparse(self.path).path)
         if not fn:
             return self._send(404, {"error": "not found"})
+        STATE_META["last_ping"] = time.monotonic()
         try:
             n = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(n) or b"{}") if n else {}
@@ -2030,7 +2036,7 @@ def watchdog():
     # close the server a while after the window is closed (and nothing is downloading)
     while True:
         time.sleep(10)
-        if not RUN["active"] and time.time() - STATE_META["last_ping"] > 150:
+        if not RUN["active"] and time.monotonic() - STATE_META["last_ping"] >= IDLE_TIMEOUT:
             os._exit(0)
 
 
@@ -2043,7 +2049,7 @@ def main():
     print(f"Video Bulk Downloader running at {url}")
     print("yt-dlp:", find_ytdlp() or "NOT FOUND (put yt-dlp.exe next to this file)")
     print("ffmpeg: optional, only used when High-res is switched on")
-    print("Close this window to quit.")
+    print("The server shuts down after 15 minutes without activity.")
     threading.Thread(target=load_version, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
     if os.environ.get("VBD_NOWINDOW") != "1":
