@@ -4,14 +4,14 @@ import shutil
 import subprocess
 from zipfile import ZipFile
 
-root = Path('/tmp/sdc-preview4')
+root = Path('/tmp/sdc-preview6')
 name = 'SDC-BULKVIDDL-Windows-x64.zip'
 repo = '.'
-rev = 'e1b7cc1c1aa618de64989d22e7e273af93fbe991'
+rev = '21232b20f2e3c42c3483e5d96e383401a7ddbac9'
 def from_commit(path):
     return subprocess.check_output(['git', '-C', repo, 'show', f'{rev}:{path}'])
 
-changed = ('vbd.py', 'index.html', 'README.txt')
+changed = ('vbd.py', 'index.html', 'README.txt', 'Queue Template.xlsx')
 with ZipFile(root/'base'/name) as old, ZipFile(root/'asset'/name, 'w') as new:
     names = old.namelist()
     launcher, = [n for n in names if n.endswith('Video Bulk Downloader.exe')]
@@ -27,7 +27,7 @@ with ZipFile(root/'base'/name) as old, ZipFile(root/'asset'/name, 'w') as new:
 
 with ZipFile(root/'base'/name) as old, ZipFile(root/'asset'/name) as new:
     assert new.testzip() is None
-    assert old.namelist() == new.namelist()
+    assert new.namelist() == old.namelist()
     for key, data in replacements.items():
         assert new.read(key) == data
     for entry in old.infolist():
