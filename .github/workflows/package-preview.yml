@@ -1,7 +1,7 @@
-name: Package Windows Preview 4
+name: Package Windows Preview 6
 on:
   push:
-    branches: [windows-preview-4-package]
+    branches: [windows-preview-6-package]
 permissions:
   contents: write
 jobs:
@@ -16,7 +16,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          mkdir -p /tmp/sdc-preview4/{base,asset}
-          gh release download facebook-story-preview-3 --pattern SDC-BULKVIDDL-Windows-x64.zip --dir /tmp/sdc-preview4/base
+          mkdir -p /tmp/sdc-preview6/{base,asset}
+          gh release download windows-preview-5 --pattern SDC-BULKVIDDL-Windows-x64.zip --dir /tmp/sdc-preview6/base
           python .github/package-preview.py
-          gh release upload windows-preview-4 /tmp/sdc-preview4/asset/SDC-BULKVIDDL-Windows-x64.zip
+          gh release upload windows-preview-6 /tmp/sdc-preview6/asset/SDC-BULKVIDDL-Windows-x64.zip
